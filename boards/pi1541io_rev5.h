@@ -4,9 +4,10 @@ namespace ultrahd::board {
 // Bench sign-off 2026-12-15: HAT idle levels and the C64 bus check passed.
 // The read-only monitor decoded a C128 + 1541 directory load through these
 // four inputs, which confirms their routes and polarity.
-// Drive test: CLK and DATA outputs are configured and held released. ATN's
-// driver input (GP2) stays in its hardware reset state: a drive never pulls ATN.
-constexpr bool iec_enabled = false;
+// Drive test passed 2026-12-15: CLK and DATA outputs are configured at start-up
+// and held released. ATN's driver input (GP2) stays in its hardware reset
+// state: a drive never pulls ATN.
+constexpr bool iec_enabled = true;
 constexpr bool atn_drive_enabled = false;
 
 // Sense lines through the level shifter (J5-J8 on the 7406 side).
