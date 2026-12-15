@@ -1,6 +1,6 @@
 # UltraHD
 
-UltraHD is a ROM-free IEC hard drive project for the Commodore 64 and 128. The prototype pairs a Waveshare RP2350-PiZero with a Pi1541 HAT. The current build provides USB diagnostics and an onboard microSD communication probe. IEC transport, CMD command handling and image storage are planned.
+UltraHD is a ROM-free IEC hard drive project for the Commodore 64 and 128. The prototype pairs a Waveshare RP2350-PiZero with a Pi1541 HAT. The current build provides a read-only IEC bus monitor over USB serial and an onboard microSD communication probe. Bus drivers stay off. IEC transport, CMD command handling and image storage are planned.
 
 ## Build and test on the host
 
@@ -21,6 +21,6 @@ cmake -S . -B build/pico -G Ninja -DULTRAHD_FIRMWARE=ON
 cmake --build build/pico
 ```
 
-The output is `build/pico/ultrahd.uf2`. For standalone bring-up, disconnect the HAT and IEC cable, hold BOOT while connecting the board's native USB port, and copy the UF2 to the boot volume. Open the USB serial port and send lowercase `s` to issue the SD idle command. The probe leaves card sectors untouched.
+The output is `build/pico/ultrahd.uf2`. For standalone bring-up, disconnect the HAT and IEC cable, hold BOOT while connecting the board's native USB port, and copy the UF2 to the boot volume. Open the USB serial port. Press `l` for line levels, `r` to toggle raw edge timing, `s` to issue the SD idle command and `h` for help. Bytes decoded from the bus print as they occur. The SD probe leaves card sectors untouched.
 
 The first hardware milestone covers verified IEC release, microSD file readback, panel I/O and PIO loopback. Device 12 status and directory service follow in M1. The repository excludes local reference material and generated builds. [Header map and bring-up notes](docs/hardware.md)
