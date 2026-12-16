@@ -2,7 +2,7 @@
 
 #include <cstdio>
 
-namespace ultrahd::iec {
+namespace chd::iec {
 void Decoder::begin_bits() {
     state_ = State::bits;
     count_ = 0;

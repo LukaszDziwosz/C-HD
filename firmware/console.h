@@ -7,7 +7,7 @@
 namespace console {
 inline char level(bool asserted) { return asserted ? 'L' : 'H'; }
 
-inline void print_lines(const char* label, ultrahd::iec::Lines l) {
+inline void print_lines(const char* label, chd::iec::Lines l) {
     std::printf("%s ATN %c  CLK %c  DATA %c  RESET %c\n", label, level(l.atn), level(l.clk),
                 level(l.data), level(l.reset));
 }

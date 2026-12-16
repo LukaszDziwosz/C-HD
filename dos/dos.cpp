@@ -2,7 +2,7 @@
 
 #include <cstdio>
 
-namespace ultrahd::dos {
+namespace chd::dos {
 namespace {
 constexpr const char* type_names[] = {"DEL", "SEQ", "PRG", "USR", "REL", "CBM", "DIR"};
 
@@ -132,7 +132,7 @@ void Dos::attach(const fs::Image* image) {
 
 void Dos::reset() {
     for (Channel& c : channels_) c.clear();
-    if (image_) set_status(73, "ULTRAHD DOS V0.1");
+    if (image_) set_status(73, "C-HD DOS V0.1");
     else set_status(74, "DRIVE NOT READY");
 }
 

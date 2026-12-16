@@ -4,8 +4,8 @@
 #include <cstdint>
 
 // Read-only access to Commodore disk images. Layouts follow C-Dir's DiskKit
-// (references/UltraHD_Project_Kickoff.md section 6.3).
-namespace ultrahd::fs {
+// (references/C-HD_Project_Kickoff.md section 6.3).
+namespace chd::fs {
 enum class Format { d64, d71, d81, dnp };
 
 // Byte access to the image file. Implementations must not load the whole image.

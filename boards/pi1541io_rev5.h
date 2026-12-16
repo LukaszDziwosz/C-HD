@@ -1,6 +1,6 @@
 #pragma once
 
-namespace ultrahd::board {
+namespace chd::board {
 // Bench sign-off 2026-12-15: HAT idle levels and the C64 bus check passed.
 // The read-only monitor decoded a C128 + 1541 directory load through these
 // four inputs, which confirms their routes and polarity.

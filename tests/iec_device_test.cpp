@@ -13,7 +13,7 @@
 #include <thread>
 #include <vector>
 
-using namespace ultrahd;
+using namespace chd;
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -261,7 +261,7 @@ int main() {
     std::vector<std::uint8_t> got;
 
     check(c64.talk(15, got) &&
-              std::string(got.begin(), got.end()) == "73,ULTRAHD DOS V0.1,00,00\r",
+              std::string(got.begin(), got.end()) == "73,C-HD DOS V0.1,00,00\r",
           "status after power-up", c64);
 
     check(c64.open(0, "$"), "OPEN \"$\"", c64);

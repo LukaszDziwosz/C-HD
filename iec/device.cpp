@@ -1,6 +1,6 @@
 #include "iec/device.h"
 
-namespace ultrahd::iec {
+namespace chd::iec {
 namespace {
 // Microseconds. Talker timings follow the 1541: bit set-up and valid times
 // leave room for the C64 being held up by VIC bad lines.
@@ -14,12 +14,12 @@ constexpr unsigned bit_setup = 70;
 constexpr unsigned bit_valid = 70;
 }
 
-void ULTRAHD_RAM Device::release() {
+void CHD_RAM Device::release() {
     port_.set_clk(false);
     port_.set_data(false);
 }
 
-Device::Wait ULTRAHD_RAM Device::wait_clk(bool asserted, bool under_atn, unsigned timeout_us) {
+Device::Wait CHD_RAM Device::wait_clk(bool asserted, bool under_atn, unsigned timeout_us) {
     const std::uint32_t start = port_.micros();
     while (port_.clk() != asserted) {
         if (port_.reset()) return Wait::reset;
@@ -29,7 +29,7 @@ Device::Wait ULTRAHD_RAM Device::wait_clk(bool asserted, bool under_atn, unsigne
     return Wait::ok;
 }
 
-Device::Wait ULTRAHD_RAM Device::wait_data(bool asserted, bool under_atn, unsigned timeout_us) {
+Device::Wait CHD_RAM Device::wait_data(bool asserted, bool under_atn, unsigned timeout_us) {
     const std::uint32_t start = port_.micros();
     while (port_.data() != asserted) {
         if (port_.reset()) return Wait::reset;
@@ -41,7 +41,7 @@ Device::Wait ULTRAHD_RAM Device::wait_data(bool asserted, bool under_atn, unsign
 
 // Listener side of one byte. On entry we hold DATA (busy); on success we hold
 // it again as the frame acknowledgement.
-Device::Wait ULTRAHD_RAM Device::receive(std::uint8_t& out, bool& eoi, bool under_atn) {
+Device::Wait CHD_RAM Device::receive(std::uint8_t& out, bool& eoi, bool under_atn) {
     eoi = false;
     Wait w = wait_clk(false, under_atn, 0);  // talker ready to send
     if (w != Wait::ok) return w;
@@ -76,7 +76,7 @@ Device::Wait ULTRAHD_RAM Device::receive(std::uint8_t& out, bool& eoi, bool unde
 }
 
 // Talker side of one byte. On entry we hold CLK.
-Device::Wait ULTRAHD_RAM Device::send(std::uint8_t byte, bool eoi) {
+Device::Wait CHD_RAM Device::send(std::uint8_t byte, bool eoi) {
     port_.delay(between_bytes);
     port_.set_clk(false);  // ready to send
     Wait w = wait_data(false, false, 0);  // listener ready for data
@@ -98,7 +98,7 @@ Device::Wait ULTRAHD_RAM Device::send(std::uint8_t byte, bool eoi) {
     return wait_data(true, false, frame_ack);  // frame acknowledged
 }
 
-void ULTRAHD_RAM Device::poll() {
+void CHD_RAM Device::poll() {
     if (port_.reset()) {
         release();
         listening_ = talking_ = selected_ = opening_ = false;
@@ -123,7 +123,7 @@ void ULTRAHD_RAM Device::poll() {
     else release();
 }
 
-void ULTRAHD_RAM Device::attention() {
+void CHD_RAM Device::attention() {
     // Every device answers ATN, whatever its address.
     port_.set_data(true);
     port_.set_clk(false);
@@ -149,7 +149,7 @@ void ULTRAHD_RAM Device::attention() {
     }
 }
 
-void ULTRAHD_RAM Device::command(std::uint8_t byte) {
+void CHD_RAM Device::command(std::uint8_t byte) {
     const std::uint8_t kind = byte & 0xe0;
     const bool ours = (byte & 0x1f) == address_;
     if (byte == 0x3f) {  // UNLISTEN
@@ -180,7 +180,7 @@ void ULTRAHD_RAM Device::command(std::uint8_t byte) {
     }
 }
 
-void ULTRAHD_RAM Device::unlisten() {
+void CHD_RAM Device::unlisten() {
     if (opening_) {
         events_.opened(channel_, buffer_, length_);
         dos_.open(channel_, buffer_, length_);
@@ -192,7 +192,7 @@ void ULTRAHD_RAM Device::unlisten() {
     length_ = 0;
 }
 
-void ULTRAHD_RAM Device::listen() {
+void CHD_RAM Device::listen() {
     // We still hold DATA from the ATN sequence: receive until the next ATN.
     for (;;) {
         std::uint8_t byte;
@@ -210,7 +210,7 @@ void ULTRAHD_RAM Device::listen() {
     }
 }
 
-void ULTRAHD_RAM Device::talk() {
+void CHD_RAM Device::talk() {
     // Turnaround: the computer releases CLK and holds DATA; we take CLK.
     Wait w = wait_clk(false, false, frame_ack);
     if (w != Wait::ok) {
@@ -251,7 +251,7 @@ void ULTRAHD_RAM Device::talk() {
     talking_ = false;
 }
 
-bool ULTRAHD_RAM Device::next(std::uint8_t& byte, bool& last) {
+bool CHD_RAM Device::next(std::uint8_t& byte, bool& last) {
     Held& h = held_[channel_];
     if (h.valid) {
         h.valid = false;

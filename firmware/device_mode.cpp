@@ -1,4 +1,4 @@
-// Device mode: UltraHD answers on the IEC bus. Core 1 runs the bus, the DOS and
+// Device mode: C-HD answers on the IEC bus. Core 1 runs the bus, the DOS and
 // the microSD card; core 0 runs the USB console and prints what happened.
 #include <atomic>
 #include <cstring>
@@ -18,7 +18,7 @@ extern "C" {
 #include "pico/util/queue.h"
 
 namespace {
-using namespace ultrahd::board;
+using namespace chd::board;
 
 // ---- Events from core 1 to the console ----
 
@@ -40,7 +40,7 @@ void post(Event::Kind kind, std::uint8_t byte = 0, bool eoi = false, const char*
                           std::memory_order_relaxed);
 }
 
-struct QueueEvents : ultrahd::iec::Events {
+struct QueueEvents : chd::iec::Events {
     void command(std::uint8_t byte) override { post(Event::command, byte); }
     void received(std::uint8_t byte) override { post(Event::received, byte); }
     void sent(std::uint8_t byte, bool eoi) override { post(Event::sent, byte, eoi); }
@@ -62,15 +62,15 @@ struct QueueEvents : ultrahd::iec::Events {
 
 // All in RAM, like the engine. delay() is local because the SDK's
 // busy_wait_us_32 runs from flash.
-struct GpioPort : ultrahd::iec::Port {
-    bool ULTRAHD_RAM atn() override { return !gpio_get(atn_in); }
-    bool ULTRAHD_RAM clk() override { return !gpio_get(clk_in); }
-    bool ULTRAHD_RAM data() override { return !gpio_get(data_in); }
-    bool ULTRAHD_RAM reset() override { return !gpio_get(reset_in); }
-    void ULTRAHD_RAM set_clk(bool asserted) override { gpio_put(clk_out, asserted); }
-    void ULTRAHD_RAM set_data(bool asserted) override { gpio_put(data_out, asserted); }
-    std::uint32_t ULTRAHD_RAM micros() override { return time_us_32(); }
-    void ULTRAHD_RAM delay(unsigned us) override {
+struct GpioPort : chd::iec::Port {
+    bool CHD_RAM atn() override { return !gpio_get(atn_in); }
+    bool CHD_RAM clk() override { return !gpio_get(clk_in); }
+    bool CHD_RAM data() override { return !gpio_get(data_in); }
+    bool CHD_RAM reset() override { return !gpio_get(reset_in); }
+    void CHD_RAM set_clk(bool asserted) override { gpio_put(clk_out, asserted); }
+    void CHD_RAM set_data(bool asserted) override { gpio_put(data_out, asserted); }
+    std::uint32_t CHD_RAM micros() override { return time_us_32(); }
+    void CHD_RAM delay(unsigned us) override {
         const std::uint32_t start = time_us_32();
         while (time_us_32() - start < us) {}
     }
@@ -85,7 +85,7 @@ void __not_in_flash_func(atn_falling)() {
 
 // ---- Images on the card ----
 
-struct FileSource : ultrahd::fs::Source {
+struct FileSource : chd::fs::Source {
     FIL file;
     bool read(std::uint64_t offset, std::uint8_t* out, std::size_t size) override {
         UINT got = 0;
@@ -100,8 +100,8 @@ unsigned image_count = 0, current = 0;
 FATFS volume;
 FileSource source;
 bool file_open = false;
-alignas(ultrahd::fs::Image) unsigned char image_storage[sizeof(ultrahd::fs::Image)];
-ultrahd::fs::Image* image = nullptr;
+alignas(chd::fs::Image) unsigned char image_storage[sizeof(chd::fs::Image)];
+chd::fs::Image* image = nullptr;
 
 bool supported(const char* name) {
     const std::size_t n = std::strlen(name);
@@ -144,7 +144,7 @@ void scan_images() {
 }
 
 // Opens image `index`. Leaves image null if it fails.
-void mount_image(unsigned index, ultrahd::dos::Dos& dos) {
+void mount_image(unsigned index, chd::dos::Dos& dos) {
     dos.attach(nullptr);
     image = nullptr;
     if (file_open) f_close(&source.file);
@@ -156,27 +156,27 @@ void mount_image(unsigned index, ultrahd::dos::Dos& dos) {
     }
     char path[120];
     std::snprintf(path, sizeof path, "/images/%s", names[index]);
-    ultrahd::fs::Geometry geometry;
+    chd::fs::Geometry geometry;
     if (f_open(&source.file, path, FA_READ) != FR_OK) {
         std::snprintf(text, sizeof text, "cannot open %.40s", names[index]);
-    } else if (!ultrahd::fs::Geometry::detect(f_size(&source.file), geometry)) {
+    } else if (!chd::fs::Geometry::detect(f_size(&source.file), geometry)) {
         f_close(&source.file);
         std::snprintf(text, sizeof text, "unsupported size: %.40s", names[index]);
     } else {
         file_open = true;
-        image = new (image_storage) ultrahd::fs::Image(source, geometry);
+        image = new (image_storage) chd::fs::Image(source, geometry);
         dos.attach(image);
         std::snprintf(text, sizeof text, "image %u/%u: %.40s (%s)", index + 1, image_count,
-                      names[index], ultrahd::fs::name(geometry.format));
+                      names[index], chd::fs::name(geometry.format));
     }
     post(Event::image, 0, false, text);
 }
 
 void core1_main() {
     static GpioPort port;
-    static ultrahd::dos::Dos dos;
+    static chd::dos::Dos dos;
     static QueueEvents reporter;
-    static ultrahd::iec::Device device(port, dos, reporter, ultrahd::default_device);
+    static chd::iec::Device device(port, dos, reporter, chd::default_device);
 
     gpio_set_irq_enabled(atn_in, GPIO_IRQ_EDGE_FALL, true);  // this core's interrupts
     irq_set_exclusive_handler(IO_IRQ_BANK0, atn_falling);
@@ -201,12 +201,12 @@ void core1_main() {
 }
 
 void help() {
-    std::printf("UltraHD device mode | device %u | standard IEC, read-only\n",
-                static_cast<unsigned>(ultrahd::default_device));
+    std::printf("C-HD device mode | device %u | standard IEC, read-only\n",
+                static_cast<unsigned>(chd::default_device));
     std::puts("keys: i next image | l line levels | m monitor mode | h help");
 }
 
-ultrahd::iec::Lines lines_now() {
+chd::iec::Lines lines_now() {
     return {!gpio_get(atn_in), !gpio_get(clk_in), !gpio_get(data_in), !gpio_get(reset_in)};
 }
 }

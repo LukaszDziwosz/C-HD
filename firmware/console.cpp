@@ -11,7 +11,7 @@ constexpr std::uint32_t monitor_magic = 0x4d4f4e31;  // "MON1"
 
 void print_command(std::uint8_t byte) {
     char name[16];
-    ultrahd::iec::describe_command(byte, name, sizeof name);
+    chd::iec::describe_command(byte, name, sizeof name);
     std::printf("ATN  %02X  %s\n", byte, name);
 }
 

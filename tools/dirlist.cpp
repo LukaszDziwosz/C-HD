@@ -6,7 +6,7 @@
 #include "dos/dos.h"
 
 namespace {
-struct FileSource : ultrahd::fs::Source {
+struct FileSource : chd::fs::Source {
     std::ifstream file;
     bool read(std::uint64_t offset, std::uint8_t* out, std::size_t size) override {
         file.clear();
@@ -28,13 +28,13 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "cannot open %s\n", argv[1]);
         return 1;
     }
-    ultrahd::fs::Geometry geometry;
-    if (!ultrahd::fs::Geometry::detect(static_cast<std::uint64_t>(source.file.tellg()), geometry)) {
+    chd::fs::Geometry geometry;
+    if (!chd::fs::Geometry::detect(static_cast<std::uint64_t>(source.file.tellg()), geometry)) {
         std::fprintf(stderr, "unsupported image size\n");
         return 1;
     }
-    ultrahd::fs::Image image(source, geometry);
-    ultrahd::dos::Dos dos;
+    chd::fs::Image image(source, geometry);
+    chd::dos::Dos dos;
     dos.attach(&image);
     std::vector<std::uint8_t> name = {'$'};
     if (argc > 2) {
@@ -61,7 +61,7 @@ int main(int argc, char** argv) {
         std::putchar('\n');
         ++i;
     }
-    std::printf("(%zu bytes, %s, %u tracks)\n", program.size(), ultrahd::fs::name(geometry.format),
+    std::printf("(%zu bytes, %s, %u tracks)\n", program.size(), chd::fs::name(geometry.format),
                 geometry.tracks);
     return 0;
 }

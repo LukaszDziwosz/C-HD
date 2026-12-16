@@ -1,6 +1,6 @@
 #include "fs/image.h"
 
-namespace ultrahd::fs {
+namespace chd::fs {
 namespace {
 unsigned zone_sectors(unsigned track) {
     if (track <= 17) return 21;

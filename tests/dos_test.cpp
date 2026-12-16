@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-using namespace ultrahd;
+using namespace chd;
 
 namespace {
 int failures = 0;
@@ -146,7 +146,7 @@ void d64_file_and_status() {
 
     bool eoi = false;
     const std::string power_on(reinterpret_cast<const char*>(drain(dos, 15, eoi).data()), 26);
-    check(power_on == "73,ULTRAHD DOS V0.1,00,00\r", "power-on status 73");
+    check(power_on == "73,C-HD DOS V0.1,00,00\r", "power-on status 73");
     check(eoi, "EOI on the status CR");
     const auto ok = drain(dos, 15, eoi);
     check(std::string(ok.begin(), ok.end()) == "00, OK,00,00\r", "status clears to 00 after read");

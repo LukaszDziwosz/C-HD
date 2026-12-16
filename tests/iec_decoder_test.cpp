@@ -3,7 +3,7 @@
 #include <cstring>
 #include <vector>
 
-using namespace ultrahd::iec;
+using namespace chd::iec;
 
 namespace {
 struct Bus {

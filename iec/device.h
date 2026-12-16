@@ -4,16 +4,16 @@
 #include <cstdint>
 #include "dos/dos.h"
 
-// Firmware builds define ULTRAHD_IN_RAM: the engine then lives in the SDK's
+// Firmware builds define CHD_IN_RAM: the engine then lives in the SDK's
 // .time_critical section, copied to SRAM at boot, so flash cache misses cannot
 // stretch protocol timing. Host builds leave it in normal code.
-#ifdef ULTRAHD_IN_RAM
-#define ULTRAHD_RAM __attribute__((section(".time_critical.ultrahd")))
+#ifdef CHD_IN_RAM
+#define CHD_RAM __attribute__((section(".time_critical.chd")))
 #else
-#define ULTRAHD_RAM
+#define CHD_RAM
 #endif
 
-namespace ultrahd::iec {
+namespace chd::iec {
 // Bus access. Line reads and writes use "asserted" (pulled low) logic.
 class Port {
 public:

@@ -1,7 +1,7 @@
 #include "dos/device.h"
 
 int main() {
-    using namespace ultrahd;
+    using namespace chd;
     for (unsigned byte = 0; byte < 256; ++byte) {
         Address expected = Address::other;
         if (byte == 0x2c) expected = Address::listen;

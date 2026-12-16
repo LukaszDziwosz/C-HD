@@ -4,7 +4,7 @@
 #include "pico/stdlib.h"
 
 int main() {
-    static_assert(!ultrahd::board::atn_drive_enabled);
+    static_assert(!chd::board::atn_drive_enabled);
     iec_drive::init();  // first, so the LS06 inputs never float high
     stdio_init_all();
     if (console::monitor_requested()) run_monitor_mode();

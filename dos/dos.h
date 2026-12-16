@@ -4,7 +4,7 @@
 #include <cstdint>
 #include "fs/image.h"
 
-namespace ultrahd::dos {
+namespace chd::dos {
 // CBM wildcard match: '*' ends the pattern, '?' matches one character.
 bool matches(const std::uint8_t* pattern, std::size_t pattern_length,
              const std::uint8_t* name, std::size_t name_length);

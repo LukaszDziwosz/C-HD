@@ -2,18 +2,18 @@
     "version": "2.0.0",
     "tasks": [
         {
-            "label": "UltraHD: configure firmware",
+            "label": "C-HD: configure firmware",
             "type": "process",
             "command": "cmake",
-            "args": ["-S", "${workspaceFolder}", "-B", "${workspaceFolder}/build/pico", "-G", "Ninja", "-DULTRAHD_FIRMWARE=ON"],
+            "args": ["-S", "${workspaceFolder}", "-B", "${workspaceFolder}/build/pico", "-G", "Ninja", "-DCHD_FIRMWARE=ON"],
             "problemMatcher": []
         },
         {
-            "label": "UltraHD: build firmware",
+            "label": "C-HD: build firmware",
             "type": "process",
             "command": "cmake",
             "args": ["--build", "${workspaceFolder}/build/pico"],
-            "dependsOn": "UltraHD: configure firmware",
+            "dependsOn": "C-HD: configure firmware",
             "group": { "kind": "build", "isDefault": true },
             "problemMatcher": "$gcc"
         }

@@ -8,12 +8,12 @@
 
 namespace {
 using iec_drive::Line;
-using ultrahd::iec::Byte;
-using ultrahd::iec::Lines;
+using chd::iec::Byte;
+using chd::iec::Lines;
 constexpr std::int64_t hold_us = 1000000;
 
 void help() {
-    std::puts("UltraHD monitor mode | bus monitor + drive test | ATN never driven");
+    std::puts("C-HD monitor mode | bus monitor + drive test | ATN never driven");
     std::puts("keys: l line levels | r raw edges on/off | m device mode | h help");
     std::puts("sd: s list card | v verify /images (CRC-32)");
     std::puts("drive: c pull CLK low | d pull DATA low (1 s, press again to release)"
@@ -62,7 +62,7 @@ void pulse_report(Line line) {
 void run_monitor_mode() {
     iec_monitor::start();
 
-    ultrahd::iec::Decoder decoder;
+    chd::iec::Decoder decoder;
     console::Rows row{"DATA"};
     bool connected = false, raw = false;
     Lines last{};

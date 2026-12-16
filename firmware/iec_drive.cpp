@@ -8,7 +8,7 @@
 #include "pico/stdlib.h"
 
 namespace {
-using namespace ultrahd::board;
+using namespace chd::board;
 
 unsigned out_pin(iec_drive::Line line) {
     return line == iec_drive::Line::clk ? clk_out : data_out;

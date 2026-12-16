@@ -7,7 +7,7 @@
 #include "pico/stdlib.h"
 
 namespace {
-using namespace ultrahd::board;
+using namespace chd::board;
 
 constexpr std::uint32_t mask =
     1u << atn_in | 1u << data_in | 1u << clk_in | 1u << reset_in;
@@ -19,7 +19,7 @@ struct Sample {
 Sample ring[capacity];
 std::atomic<std::uint32_t> head{0}, tail{0}, lost{0};
 
-ultrahd::iec::Lines decode(std::uint32_t pins) {
+chd::iec::Lines decode(std::uint32_t pins) {
     return {!(pins & 1u << atn_in), !(pins & 1u << clk_in),
             !(pins & 1u << data_in), !(pins & 1u << reset_in)};
 }
@@ -60,7 +60,7 @@ bool next(Change& change) {
     return true;
 }
 
-ultrahd::iec::Lines now() { return decode(gpio_get_all() & mask); }
+chd::iec::Lines now() { return decode(gpio_get_all() & mask); }
 
 std::uint32_t dropped() { return lost.load(std::memory_order_relaxed); }
 }

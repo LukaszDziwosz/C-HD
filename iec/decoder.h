@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace ultrahd::iec {
+namespace chd::iec {
 // Bus line states. true means asserted: the line is pulled low.
 struct Lines {
     bool atn = false, clk = false, data = false, reset = false;
