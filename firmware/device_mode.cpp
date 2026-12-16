@@ -23,17 +23,19 @@ using namespace chd::board;
 // ---- Events from core 1 to the console ----
 
 struct Event {
-    enum Kind : std::uint8_t { command, received, sent, opened, problem, reset, image } kind;
+    enum Kind : std::uint8_t { command, received, sent, opened, problem, reset, image, note } kind;
     std::uint8_t byte;
     bool eoi;
+    std::uint32_t at_us;  // when core 1 posted it, for throughput
     char text[61];
 };
 queue_t events;
 std::atomic<std::uint32_t> events_lost{0};
 std::atomic<bool> next_image{false};
+std::atomic<unsigned> wanted_timing{chd::iec::default_timing};  // core 0 asks, core 1 applies
 
 void post(Event::Kind kind, std::uint8_t byte = 0, bool eoi = false, const char* text = "") {
-    Event e{kind, byte, eoi, {}};
+    Event e{kind, byte, eoi, time_us_32(), {}};
     std::strncpy(e.text, text, sizeof e.text - 1);
     if (!queue_try_add(&events, &e))
         events_lost.store(events_lost.load(std::memory_order_relaxed) + 1,
@@ -172,6 +174,13 @@ void mount_image(unsigned index, chd::dos::Dos& dos) {
     post(Event::image, 0, false, text);
 }
 
+void announce_timing(const chd::iec::Timing& t) {
+    char text[61];
+    std::snprintf(text, sizeof text, "timing %s: bit %u+%u us, %u us between bytes", t.name,
+                  t.bit_setup, t.bit_valid, t.between_bytes);
+    post(Event::note, 0, false, text);
+}
+
 void core1_main() {
     static GpioPort port;
     static chd::dos::Dos dos;
@@ -191,7 +200,15 @@ void core1_main() {
         post(Event::image, 0, false, "no SD card, or it could not be mounted");
     }
 
+    announce_timing(device.timing());
+    unsigned timing = chd::iec::default_timing;
     for (;;) {
+        // Both only while the bus is idle: poll() has finished any transfer.
+        if (const unsigned t = wanted_timing.load(); t != timing && !port.atn()) {
+            timing = t;
+            device.set_timing(chd::iec::timings[t]);
+            announce_timing(device.timing());
+        }
         if (next_image.exchange(false) && !port.atn() && image_count) {
             current = (current + 1) % image_count;
             mount_image(current, dos);
@@ -203,7 +220,10 @@ void core1_main() {
 void help() {
     std::printf("C-HD device mode | device %u | standard IEC, read-only\n",
                 static_cast<unsigned>(chd::default_device));
-    std::puts("keys: i next image | l line levels | m monitor mode | h help");
+    std::puts("keys: i next image | t talker timing | l line levels | m monitor mode | h help");
+    const chd::iec::Timing& t = chd::iec::timings[wanted_timing.load()];
+    std::printf("timing %s: bit %u+%u us, %u us between bytes\n", t.name, t.bit_setup,
+                t.bit_valid, t.between_bytes);
 }
 
 chd::iec::Lines lines_now() {
@@ -248,13 +268,14 @@ void run_device_mode() {
                 break;
             case Event::received: received.add(e.byte); break;
             case Event::sent:
-                sent.add(e.byte, e.eoi);
+                sent.add(e.byte, e.eoi, e.at_us);
                 if (e.eoi) sent.summary();
                 break;
             case Event::opened: received.summary(); std::puts(e.text); break;
             case Event::problem: std::printf("! %s\n", e.text); break;
             case Event::reset: std::puts("RESET: status 73"); break;
             case Event::image: std::puts(e.text); break;
+            case Event::note: std::puts(e.text); break;
             }
         }
         if (!connected) {
@@ -268,6 +289,7 @@ void run_device_mode() {
         }
         switch (getchar_timeout_us(1000)) {
         case 'i': next_image = true; break;
+        case 't': wanted_timing = (wanted_timing.load() + 1) % chd::iec::timing_count; break;
         case 'l': console::print_lines("now ", lines_now()); break;
         case 'h': help(); break;
         case 'm': console::switch_mode(true);

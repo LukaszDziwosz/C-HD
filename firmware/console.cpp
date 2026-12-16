@@ -15,8 +15,9 @@ void print_command(std::uint8_t byte) {
     std::printf("ATN  %02X  %s\n", byte, name);
 }
 
-void Rows::add(unsigned char byte, bool eoi) {
-    ++total;
+void Rows::add(unsigned char byte, bool eoi, std::uint32_t at_us) {
+    if (total++ == 0) first_us = at_us;
+    last_us = at_us;
     if (rows >= limit) return;
     bytes[count++] = byte;
     if (eoi || count == 16) flush(eoi);
@@ -37,7 +38,17 @@ void Rows::flush(bool eoi) {
 
 void Rows::summary() {
     flush();
-    if (rows >= limit) std::printf("%s ... %u bytes in total\n", label, total);
+    if (rows >= limit) {
+        // From the first byte's end to the last's: total - 1 byte times.
+        const std::uint32_t us = last_us - first_us;
+        if (us && total > 1)
+            std::printf("%s ... %u bytes in total, %lu ms, %lu us/byte, %lu bytes/s\n", label,
+                        total, static_cast<unsigned long>(us / 1000),
+                        static_cast<unsigned long>(us / (total - 1)),
+                        static_cast<unsigned long>(1000000ull * (total - 1) / us));
+        else
+            std::printf("%s ... %u bytes in total\n", label, total);
+    }
     rows = total = 0;
 }
 

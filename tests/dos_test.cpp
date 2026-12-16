@@ -145,7 +145,8 @@ void d64_file_and_status() {
     dos.attach(&image);
 
     bool eoi = false;
-    const std::string power_on(reinterpret_cast<const char*>(drain(dos, 15, eoi).data()), 26);
+    const auto status = drain(dos, 15, eoi);
+    const std::string power_on(status.begin(), status.end());
     check(power_on == "73,C-HD DOS V0.1,00,00\r", "power-on status 73");
     check(eoi, "EOI on the status CR");
     const auto ok = drain(dos, 15, eoi);
@@ -243,6 +244,23 @@ void patterns() {
     check(m("H*", "HELLO") && m("*", "X") && m("H?LLO", "HALLO") && !m("H?", "HELLO"),
           "wildcards");
 }
+
+// CMD MCOPY identifies drives with M-R $FEA0, 2 bytes. A "31,SYNTAX ERROR"
+// reply starts "31", which it takes for an REU.
+void memory_read() {
+    dos::Dos dos;
+    bool eoi = false;
+    const std::uint8_t probe[] = {'M', '-', 'R', 0xa0, 0xfe, 0x02};
+    dos.command(probe, sizeof probe);
+    const auto reply = drain(dos, 15, eoi);
+    check(reply == std::vector<std::uint8_t>{0, 0} && eoi, "M-R returns count bytes, EOI on last");
+    const auto after = drain(dos, 15, eoi);
+    check(std::string(after.begin(), after.end()) == "00, OK,00,00\r", "status 00 after M-R");
+
+    const std::uint8_t cr_operand[] = {'M', '-', 'R', 0x0d, 0x00};  // address $000D, no count
+    dos.command(cr_operand, sizeof cr_operand);
+    check(drain(dos, 15, eoi).size() == 1, "M-R keeps a $0D operand; default count 1");
+}
 }
 
 int main() {
@@ -250,6 +268,7 @@ int main() {
     d64_file_and_status();
     d81_and_dnp_headers();
     patterns();
+    memory_read();
     if (failures == 0) std::puts("dos tests passed");
     return failures ? 1 : 0;
 }

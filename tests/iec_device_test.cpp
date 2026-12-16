@@ -63,6 +63,8 @@ struct C64 {
 
     // Talker: one byte. Listener holds DATA on entry.
     bool send(std::uint8_t byte, bool eoi) {
+        // KERNAL ISOUR: with nobody holding DATA, no device is listening.
+        if (!bus.data()) return fail("DEVICE NOT PRESENT");
         bus.c64_clk = false;  // ready to send
         if (!until([&] { return !bus.data(); }, 50000)) return fail("listener never ready");
         if (eoi) {
@@ -281,11 +283,19 @@ int main() {
               std::string(got.begin(), got.end()) == "62,FILE NOT FOUND,00,00\r",
           "status 62", c64);
 
-    // Another device's turn: we answer ATN, then step back.
-    check(c64.attention({0x28, 0x60}), "ATN for device 8 acknowledged", c64);
-    c64.end_attention();
-    spin(200);
+    // Another device's turn: we answer ATN and take LISTEN 8, then step back
+    // as the 1541 does, so with device 8 absent the secondary finds nobody.
+    check(!c64.attention({0x28, 0x60}) && c64.error.rfind("DEVICE NOT PRESENT", 0) == 0,
+          "LISTEN 8 alone on the bus: DEVICE NOT PRESENT", c64);
+    c64.error.clear();
     check(!bus.dev_data && !bus.dev_clk, "device 12 releases the bus for device 8", c64);
+    c64.end_attention();
+    c64.release();
+    // The same for TALK to an absent device (MCOPY's RAMDOS check, TALK 4).
+    check(!c64.attention({0x44, 0x6f}) && c64.error.rfind("DEVICE NOT PRESENT", 0) == 0,
+          "TALK 4: DEVICE NOT PRESENT, not a hang", c64);
+    c64.error.clear();
+    c64.end_attention();
     c64.release();
     check(c64.attention({0x3f}), "UNLISTEN", c64);
     c64.end_attention();

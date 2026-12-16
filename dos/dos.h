@@ -43,7 +43,13 @@ public:
     // Next byte to send on a channel. False if the channel has nothing (the
     // C64 then reports FILE NOT FOUND or a timeout). last marks EOI.
     bool read(unsigned channel, std::uint8_t& out, bool& last);
-    const char* status() const { return status_; }
+
+    // Compatibility memory model for M-R. C-HD runs no 6502 code, so drive
+    // memory is a documented fake. Every address reads $00 for now: probes
+    // then see an unknown drive, not a CMD HD whose partition commands are not
+    // served yet, nor an REU (CMD MCOPY reads the "31,SYNTAX ERROR" reply as
+    // RAMDOS). Add identification values here as real programs need them.
+    static std::uint8_t memory(std::uint16_t address);
 
 private:
     enum class Kind { closed, listing, file };
@@ -58,10 +64,12 @@ private:
     };
     bool pull(Channel& c, std::uint8_t& out);
     void set_status(unsigned code, const char* text, unsigned track = 0, unsigned sector = 0);
+    void memory_read(const std::uint8_t* text, std::size_t length);
 
     const fs::Image* image_ = nullptr;
     Channel channels_[15];
-    char status_[48];
-    unsigned status_position_ = 0;
+    // What channel 15 sends next: the status message, or an M-R reply.
+    std::uint8_t status_[256];
+    unsigned status_length_ = 0, status_position_ = 0;
 };
 }

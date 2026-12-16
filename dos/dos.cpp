@@ -137,7 +137,26 @@ void Dos::reset() {
 }
 
 void Dos::set_status(unsigned code, const char* text, unsigned track, unsigned sector) {
-    std::snprintf(status_, sizeof status_, "%02u,%s,%02u,%02u\r", code, text, track, sector);
+    char* out = reinterpret_cast<char*>(status_);
+    const int n = std::snprintf(out, sizeof status_, "%02u,%s,%02u,%02u\r", code, text, track, sector);
+    status_length_ = n < 0 ? 0 : n >= static_cast<int>(sizeof status_) ? sizeof status_ - 1 : n;
+    status_position_ = 0;
+}
+
+std::uint8_t Dos::memory(std::uint16_t) { return 0; }
+
+// "M-R" lo hi [count]: the next channel 15 read returns count bytes of drive
+// memory, EOI on the last, instead of the status. No count means one byte; a
+// count of 0 means 256, as the drive's byte counter would wrap.
+void Dos::memory_read(const std::uint8_t* text, std::size_t length) {
+    if (length < 5) {
+        set_status(31, "SYNTAX ERROR");
+        return;
+    }
+    std::uint16_t address = static_cast<std::uint16_t>(text[3] | text[4] << 8);
+    const unsigned count = length < 6 ? 1 : text[5] ? text[5] : 256;
+    for (unsigned i = 0; i < count; ++i) status_[i] = memory(address++);
+    status_length_ = count;
     status_position_ = 0;
 }
 
@@ -199,6 +218,11 @@ void Dos::close(unsigned channel) {
 }
 
 void Dos::command(const std::uint8_t* text, std::size_t length) {
+    // M-R operands are binary: a trailing $0D there is an address or count.
+    if (length >= 3 && text[0] == 'M' && text[1] == '-' && text[2] == 'R') {
+        memory_read(text, length);
+        return;
+    }
     while (length && (text[length - 1] == '\r' || text[length - 1] == '\n')) --length;
     if (length == 0) return;
     if (text[0] == 'I') {
@@ -221,8 +245,9 @@ bool Dos::pull(Channel& c, std::uint8_t& out) {
 
 bool Dos::read(unsigned channel, std::uint8_t& out, bool& last) {
     if (channel == 15) {
-        out = static_cast<std::uint8_t>(status_[status_position_++]);
-        last = status_[status_position_] == 0;
+        if (status_length_ == 0) return false;
+        out = status_[status_position_++];
+        last = status_position_ >= status_length_;
         if (last) set_status(0, " OK");  // reading the status clears it
         return true;
     }

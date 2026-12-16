@@ -2,16 +2,13 @@
 
 namespace chd::iec {
 namespace {
-// Microseconds. Talker timings follow the 1541: bit set-up and valid times
-// leave room for the C64 being held up by VIC bad lines.
+// Microseconds. Per-bit talker timings are in timing_ (see Timing).
 constexpr unsigned eoi_timeout = 200;   // listener: talker silent this long means EOI
 constexpr unsigned eoi_ack = 60;        // listener: DATA pulse acknowledging EOI
 constexpr unsigned bit_timeout = 10000; // listener: abandon a stalled byte
 constexpr unsigned frame_ack = 1000;    // talker: listener must acknowledge each byte
 constexpr unsigned turnaround = 80;     // talker: after taking CLK
-constexpr unsigned between_bytes = 100;
-constexpr unsigned bit_setup = 70;
-constexpr unsigned bit_valid = 70;
+constexpr unsigned drop_out_ack = 40;   // LISTEN/TALK for another device: ack held
 }
 
 void CHD_RAM Device::release() {
@@ -77,7 +74,7 @@ Device::Wait CHD_RAM Device::receive(std::uint8_t& out, bool& eoi, bool under_at
 
 // Talker side of one byte. On entry we hold CLK.
 Device::Wait CHD_RAM Device::send(std::uint8_t byte, bool eoi) {
-    port_.delay(between_bytes);
+    port_.delay(timing_.between_bytes);
     port_.set_clk(false);  // ready to send
     Wait w = wait_data(false, false, 0);  // listener ready for data
     if (w != Wait::ok) return w;
@@ -89,9 +86,9 @@ Device::Wait CHD_RAM Device::send(std::uint8_t byte, bool eoi) {
     port_.set_clk(true);
     for (unsigned bit = 0; bit < 8; ++bit) {
         port_.set_data(!((byte >> bit) & 1));
-        port_.delay(bit_setup);
+        port_.delay(timing_.bit_setup);
         port_.set_clk(false);  // bit valid
-        port_.delay(bit_valid);
+        port_.delay(timing_.bit_valid);
         port_.set_clk(true);
     }
     port_.set_data(false);
@@ -146,6 +143,22 @@ void CHD_RAM Device::attention() {
         }
         events_.command(byte);
         command(byte);
+        const std::uint8_t kind = byte & 0xe0;
+        const std::uint8_t device = byte & 0x1f;
+        if ((kind == 0x20 || kind == 0x40) && device != 31 && device != address_) {
+            // LISTEN or TALK for another device: let go and ignore the rest of
+            // this ATN sequence, as the 1541 does. Otherwise every device
+            // number looks present (DATA held), and a TALK to an absent one
+            // waits forever at the turnaround. (2026-12-16: MCOPY's RAMDOS
+            // check, TALK 4 + CHANNEL 15, hung the C128.) Keep the frame
+            // acknowledgement up about as long as the 1541 takes to decode the
+            // byte: long enough for the C64 to see it, short of its "device
+            // present?" check before the next byte (~65 us later).
+            port_.delay(drop_out_ack);
+            release();
+            while (port_.atn() && !port_.reset()) {}
+            return;
+        }
     }
 }
 

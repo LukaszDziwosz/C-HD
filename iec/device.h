@@ -40,6 +40,24 @@ public:
     virtual void reset() {}
 };
 
+// Talker timings in microseconds. The C64 KERNAL (ACPTR) waits for each CLK
+// edge in a ~15-cycle polling loop, and a VIC bad line can stall it for ~43
+// cycles, so each CLK phase must last ~60 us or the computer misses a bit.
+// Between bytes the listener holds DATA until ready, so that gap is a margin.
+struct Timing {
+    const char* name;
+    unsigned bit_setup;      // CLK held, DATA set to the bit
+    unsigned bit_valid;      // CLK released, the computer samples DATA
+    unsigned between_bytes;  // after the frame acknowledgement
+};
+constexpr Timing timings[] = {
+    {"safe (M1)", 70, 70, 100},    // ~1.2 ms/byte, near a 1541
+    {"tight", 62, 62, 30},         // just above the bad-line floor
+    {"aggressive", 50, 50, 20},    // below it: expect VERIFY errors, screen on
+};
+constexpr unsigned timing_count = sizeof timings / sizeof timings[0];
+constexpr unsigned default_timing = 1;
+
 // Standard (non-fast) IEC device. Call poll() continuously.
 class Device {
 public:
@@ -48,6 +66,9 @@ public:
 
     void poll();
     void release();  // let go of both lines and forget the current exchange
+    // Between transfers only (no ATN, not talking): poll() reads it per byte.
+    void set_timing(const Timing& t) { timing_ = t; }
+    const Timing& timing() const { return timing_; }
 
 private:
     enum class Wait { ok, timeout, atn, reset };
@@ -66,6 +87,7 @@ private:
     dos::Dos& dos_;
     Events& events_;
     std::uint8_t address_;
+    Timing timing_ = timings[default_timing];
     bool listening_ = false, talking_ = false, selected_ = false, opening_ = false;
     unsigned channel_ = 0;
     std::uint8_t buffer_[64];
