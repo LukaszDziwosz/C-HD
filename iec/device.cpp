@@ -46,6 +46,15 @@ Device::Wait ULTRAHD_RAM Device::receive(std::uint8_t& out, bool& eoi, bool unde
     Wait w = wait_clk(false, under_atn, 0);  // talker ready to send
     if (w != Wait::ok) return w;
     port_.set_data(false);  // ready for data
+    // The talker starts only when every listener has let go of DATA. Another
+    // drive may still hold it, so start the EOI window from the released line,
+    // not from our own release. (2026-12-16: JiffyDOS @$ with a 1541 on the
+    // bus decoded TALK 12 as ATN 98 after a false EOI.) If the talker has
+    // already taken CLK, the byte has begun and the wait is over.
+    while (port_.data() && !port_.clk()) {
+        if (port_.reset()) return Wait::reset;
+        if (port_.atn() != under_atn) return Wait::atn;
+    }
     w = wait_clk(true, under_atn, eoi_timeout);
     if (w == Wait::timeout) {
         eoi = true;
@@ -94,6 +103,7 @@ void ULTRAHD_RAM Device::poll() {
         release();
         listening_ = talking_ = selected_ = opening_ = false;
         length_ = 0;
+        for (Held& h : held_) h.valid = false;
         dos_.reset();
         events_.reset();
         while (port_.reset()) {}
@@ -157,6 +167,7 @@ void ULTRAHD_RAM Device::command(std::uint8_t byte) {
     } else if (selected_) {  // secondary address for us
         channel_ = byte & 0x0f;
         const std::uint8_t secondary = byte & 0xf0;
+        if (secondary == 0xe0 || secondary == 0xf0) held_[channel_].valid = false;
         if (secondary == 0xe0) {
             dos_.close(channel_);
         } else if (secondary == 0xf0) {
@@ -174,6 +185,7 @@ void ULTRAHD_RAM Device::unlisten() {
         events_.opened(channel_, buffer_, length_);
         dos_.open(channel_, buffer_, length_);
     } else if (channel_ == 15 && length_) {
+        held_[15].valid = false;  // a command sets a new status
         dos_.command(buffer_, length_);
     }
     opening_ = false;
@@ -207,28 +219,46 @@ void ULTRAHD_RAM Device::talk() {
         talking_ = false;
         return;
     }
-    std::uint8_t byte;
-    bool last;
-    if (!dos_.read(channel_, byte, last)) {
-        release();  // nothing to send: the computer times out (FILE NOT FOUND)
-        talking_ = false;
-        return;
-    }
+    // Always take CLK, even with nothing to send: the KERNAL waits for it
+    // with no time limit (a missing file froze the C128, 2026-12-16).
     port_.set_data(false);
     port_.set_clk(true);
     port_.delay(turnaround);
+    std::uint8_t byte;
+    bool last;
+    if (!next(byte, last)) {
+        // Nothing to send: let go without a byte. The computer's read times
+        // out, which LOAD reports as FILE NOT FOUND.
+        release();
+        talking_ = false;
+        return;
+    }
     for (;;) {
         w = send(byte, last);
         if (w != Wait::ok) {
             if (w == Wait::timeout) events_.problem("listener did not acknowledge");
+            // Not acknowledged, so not delivered: keep it for the next TALK
+            // (2026-12-16: JiffyDOS @$ lost the third listing byte).
+            held_[channel_] = {true, last, byte};
             if (w != Wait::atn) release();
             return;
         }
         events_.sent(byte, last);
         if (last) break;
-        if (!dos_.read(channel_, byte, last)) break;
+        if (!next(byte, last)) break;
     }
     release();
     talking_ = false;
+}
+
+bool ULTRAHD_RAM Device::next(std::uint8_t& byte, bool& last) {
+    Held& h = held_[channel_];
+    if (h.valid) {
+        h.valid = false;
+        byte = h.byte;
+        last = h.last;
+        return true;
+    }
+    return dos_.read(channel_, byte, last);
 }
 }

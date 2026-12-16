@@ -60,6 +60,7 @@ private:
     void unlisten();
     void listen();
     void talk();
+    bool next(std::uint8_t& byte, bool& last);
 
     Port& port_;
     dos::Dos& dos_;
@@ -69,5 +70,11 @@ private:
     unsigned channel_ = 0;
     std::uint8_t buffer_[64];
     std::size_t length_ = 0;
+    // A byte taken from the DOS whose send ATN cut short, per channel. It goes
+    // out first on the next TALK (JiffyDOS reads in short TALK bursts).
+    struct Held {
+        bool valid = false, last = false;
+        std::uint8_t byte = 0;
+    } held_[16];
 };
 }

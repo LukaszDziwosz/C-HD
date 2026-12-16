@@ -103,17 +103,24 @@ struct C64 {
         spin(20);
     }
 
-    // After TALK + secondary: hand the bus to the device.
+    // After TALK + secondary: hand the bus to the device. The KERNAL waits for
+    // the device to take CLK with no time limit, so not taking it hangs the
+    // computer; 50 ms here stands in for "forever".
     bool turnaround() {
         bus.c64_data = true;
         bus.c64_clk = false;
         bus.atn = false;
-        return until([&] { return bus.clk(); }, 5000) || fail("device did not take CLK");
+        return until([&] { return bus.clk(); }, 50000) ||
+               fail("device did not take CLK: the C64 would hang");
     }
 
-    // Listener: one byte. Returns false at a timeout (no talker).
+    // Listener: one byte. As in the KERNAL, a talker that stays silent through
+    // the EOI acknowledge is a read timeout (ST bit 1), which LOAD reports as
+    // FILE NOT FOUND.
+    bool read_timeout = false;
     bool receive(std::uint8_t& out, bool& eoi) {
         eoi = false;
+        read_timeout = false;
         if (!until([&] { return !bus.clk(); }, 50000)) return fail("talker never ready");
         bus.c64_data = false;
         if (!until([&] { return bus.clk(); }, 200)) {
@@ -121,7 +128,10 @@ struct C64 {
             bus.c64_data = true;
             spin(60);
             bus.c64_data = false;
-            if (!until([&] { return bus.clk(); }, 5000)) return fail("talker stalled after EOI");
+            if (!until([&] { return bus.clk(); }, 256)) {
+                read_timeout = true;
+                return false;
+            }
         }
         std::uint8_t value = 0;
         for (unsigned bit = 0; bit < 8; ++bit) {
@@ -152,12 +162,17 @@ struct C64 {
         if (!attention({0x4c, static_cast<std::uint8_t>(0x60 | channel)})) return false;
         if (!turnaround()) {
             release();
-            return !expect_data;
+            return false;
         }
         for (;;) {
             std::uint8_t b;
             bool eoi;
-            if (!receive(b, eoi)) return false;
+            if (!receive(b, eoi)) {
+                // A missing file: the device took CLK, then sent nothing.
+                if (!(read_timeout && out.empty() && !expect_data))
+                    return fail("read timeout");
+                break;
+            }
             out.push_back(b);
             if (eoi) break;
         }
@@ -261,7 +276,7 @@ int main() {
           "file transfer, 300 bytes", c64);
 
     check(c64.open(0, "NOPE"), "OPEN \"NOPE\"", c64);
-    check(c64.talk(0, got, false) && got.empty(), "missing file: device stays silent", c64);
+    check(c64.talk(0, got, false) && got.empty(), "missing file: device takes CLK, then sends nothing", c64);
     check(c64.talk(15, got) &&
               std::string(got.begin(), got.end()) == "62,FILE NOT FOUND,00,00\r",
           "status 62", c64);
