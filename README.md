@@ -76,4 +76,4 @@ Monitor mode is read-only: C-HD doesn't answer on the bus.
 
 ATN is never driven. Bytes decoded from the bus print as they occur. Card access is read-only.
 
-The first hardware milestone covers verified IEC release, microSD file readback, panel I/O and PIO loopback. Device 12 status and directory service follow in M1. The repository excludes local reference material and generated builds. [Header map and bring-up notes](docs/hardware.md)
+The first hardware milestone covers verified IEC release, microSD file readback, panel I/O and PIO loopback. Device 12 status and directory service follow in M1. The repository excludes local reference material and generated builds. [Header map and bring-up notes](docs/hardware.md) · [Roadmap](docs/roadmap.md)
