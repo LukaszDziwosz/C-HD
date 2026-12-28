@@ -335,7 +335,10 @@ void run_device_mode() {
                 if (e.eoi) sent.summary();
                 break;
             case Event::opened: received.summary(); std::puts(e.text); break;
-            case Event::problem: std::printf("! %s\n", e.text); break;
+            case Event::problem:
+                received.flush();
+                std::printf("! %s\n", e.text);
+                break;
             case Event::reset: std::puts("RESET: status 73"); break;
             case Event::image: std::puts(e.text); break;
             case Event::note: std::puts(e.text); break;
@@ -363,6 +366,7 @@ void run_device_mode() {
         case 'j': wanted_jiffy = !wanted_jiffy.load(); break;
         case 't': wanted_timing = (wanted_timing.load() + 1) % chd::iec::timing_count; break;
         case 'l': {
+            received.flush();
             const auto levels = lines_now();
             const bool clk = iec_drive::asserted(iec_drive::Line::clk);
             const bool data = iec_drive::asserted(iec_drive::Line::data);

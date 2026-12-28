@@ -20,6 +20,9 @@ constexpr unsigned jiffy_answer_len = 86;  //   and length
 constexpr unsigned jr_sample[4] = {17, 30, 42, 55};
 constexpr unsigned jr_eoi = 66;
 constexpr unsigned jr_busy = 72;
+// The reference 1581 holds DATA for ~129 us between filename bytes.
+// The C128 can miss a pulse as short as our event queue latency (~5 us).
+constexpr unsigned jr_ack_hold = 129;
 // Drive to computer: slot starts. Normal talk is timed from the computer
 // releasing DATA, LOAD mode from the leading edge of its DATA pulse.
 constexpr unsigned jt_slot[4] = {10, 20, 31, 42};
@@ -27,6 +30,8 @@ constexpr unsigned jt_status = 53;
 constexpr unsigned jt_eoi_retake = 71;     // after an EOI status: take CLK again
 constexpr unsigned jt_eoi_release = 200;   //   and let it go
 constexpr unsigned jl_release = 73;        // LOAD: byte done, both lines released
+constexpr unsigned jl_eof_clk_delay = 127; // LOAD EOF: CLK L pulse delay after CLK release
+constexpr unsigned jl_eof_clk_len = 110;   //   and pulse width (1581: +127 us, 110 us wide)
 }
 
 void CHD_RAM Device::at(std::uint32_t when) {
@@ -175,6 +180,9 @@ Device::Wait CHD_RAM Device::jiffy_receive(std::uint8_t& out, bool& eoi) {
     eoi = !port_.clk();
     at(t + jr_busy);
     port_.set_data(true);  // busy
+    // Keep the acknowledgement visible even when the next byte can be
+    // accepted immediately. The final byte stays acknowledged in listen().
+    if (!eoi) port_.delay(jr_ack_hold);
     out = static_cast<std::uint8_t>(c[0] << 4 | d[0] << 5 | c[1] << 6 | d[1] << 7 |
                                     c[2] << 3 | d[2] << 1 | c[3] << 2 | d[3]);
     return Wait::ok;
@@ -261,6 +269,10 @@ void CHD_RAM Device::jiffy_load() {
         if (last) {
             port_.delay(50);
             port_.set_clk(false);  // end of file: CLK released with DATA released
+            port_.delay(jl_eof_clk_delay);
+            port_.set_clk(true);   // EOF confirmation pulse; without it the host times out (~1.5 ms) -> ?LOAD ERROR
+            port_.delay(jl_eof_clk_len);
+            port_.set_clk(false);
             return;
         }
     }
@@ -404,7 +416,17 @@ void CHD_RAM Device::listen() {
             // before ATN, which looks like the start of another JiffyDOS byte
             // (2026-12-16: "$" arrived as "$", 00, AF). Stay busy until ATN.
             stage_ = 9;
-            while (!port_.atn() && !port_.reset()) {}
+            const std::uint32_t start = port_.micros();
+            while (!port_.atn() && !port_.reset()) {
+                if (port_.micros() - start < bit_timeout) continue;
+                // A misread EOI can leave the host waiting for DATA high.
+                // Discard the incomplete command before a later UNLISTEN.
+                release();
+                listening_ = selected_ = opening_ = false;
+                length_ = 0;
+                events_.problem("JiffyDOS: no ATN after EOI, discarded transfer");
+                break;
+            }
             return;
         }
     }
