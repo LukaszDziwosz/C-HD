@@ -1,4 +1,5 @@
 // Monitor mode: read-only bus monitor, CLK/DATA drive tests and SD checks.
+#include "capture.h"
 #include "console.h"
 #include "dos/device.h"
 #include "iec_drive.h"
@@ -15,11 +16,15 @@ constexpr std::int64_t hold_us = 1000000;
 void help() {
     std::puts("C-HD monitor mode | bus monitor + drive test | ATN never driven");
     std::puts("keys: l line levels | r raw edges on/off | m device mode | h help");
+    std::puts("capture: x first edges (dump when full) | X last edges (ring) | dump after"
+              " 10 s quiet or on the key");
     std::puts("sd: s list card | v verify /images (CRC-32)");
     std::puts("drive: c pull CLK low | d pull DATA low (1 s, press again to release)"
               " | p pulse timing");
     std::puts("L = line asserted (pulled low), H = released");
 }
+
+capture::Capture& cap = capture::shared;
 
 const char* name(Line line) { return line == Line::clk ? "CLK" : "DATA"; }
 
@@ -66,7 +71,7 @@ void run_monitor_mode() {
     console::Rows row{"DATA"};
     bool connected = false, raw = false;
     Lines last{};
-    std::uint32_t last_time = 0, last_dropped = 0;
+    std::uint32_t last_cycles = 0, last_dropped = 0;
     absolute_time_t quiet_since = get_absolute_time();
     Hold clk{Line::clk}, data{Line::data};
 
@@ -81,13 +86,23 @@ void run_monitor_mode() {
         iec_monitor::Change change;
         while (iec_monitor::next(change)) {
             const Lines l = change.lines;
+            if (cap.armed) {
+                cap.add(change);
+                last = l;
+                last_cycles = change.cycles;
+                continue;
+            }
             Byte byte;
             const bool complete = decoder.update(l, byte);
             if (connected) {
                 if (raw) {
+                    // Microseconds with two decimals, from cycles.
+                    const std::uint32_t per_us = iec_monitor::cycles_per_us();
+                    const std::uint32_t c = change.cycles - last_cycles;
                     char label[24];
-                    std::snprintf(label, sizeof label, "%8lu us ",
-                                  static_cast<unsigned long>(change.time_us - last_time));
+                    std::snprintf(label, sizeof label, "%8lu.%02lu us ",
+                                  static_cast<unsigned long>(c / per_us),
+                                  static_cast<unsigned long>(c % per_us * 100 / per_us));
                     console::print_lines(label, l);
                 }
                 if (l.reset != last.reset) {
@@ -102,10 +117,11 @@ void run_monitor_mode() {
                 }
             }
             last = l;
-            last_time = change.time_us;
+            last_cycles = change.cycles;
             quiet_since = get_absolute_time();
         }
 
+        if (cap.armed && cap.done() && connected) cap.dump();
         clk.expire();
         data.expire();
         if (!connected) {
@@ -122,6 +138,14 @@ void run_monitor_mode() {
         }
         switch (getchar_timeout_us(1000)) {
         case 'l': console::print_lines("now ", iec_monitor::now()); break;
+        case 'x':
+            if (cap.armed) cap.dump();
+            else cap.arm(iec_monitor::now(), last_cycles, false);
+            break;
+        case 'X':
+            if (cap.armed) cap.dump();
+            else cap.arm(iec_monitor::now(), last_cycles, true);
+            break;
         case 'r':
             raw = !raw;
             std::puts(raw ? "raw edges on" : "raw edges off");

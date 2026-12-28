@@ -51,6 +51,7 @@ struct SimPort : iec::Port {
 struct C64 {
     Bus& bus;
     std::string error;
+    bool probe_jiffy = false;
 
     bool wait(std::atomic<bool>&, bool) = delete;
     template <typename F>
@@ -73,6 +74,13 @@ struct C64 {
         }
         bus.c64_clk = true;
         for (unsigned bit = 0; bit < 8; ++bit) {
+            if (probe_jiffy && bus.atn && bit == 7) {
+                // A JiffyDOS host gives the drive time to answer before bit 7.
+                // With standard IEC selected the drive must stay silent.
+                const auto start = now_us();
+                while (now_us() - start < 460)
+                    if (bus.dev_data) return fail("unexpected JiffyDOS response");
+            }
             bus.c64_data = !((byte >> bit) & 1);
             spin(40);
             bus.c64_clk = false;
@@ -252,7 +260,10 @@ int main() {
     dos.attach(&image);
     Bus bus;
     SimPort port(bus);
-    iec::Events quiet;
+    struct Reporter : iec::Events {
+        bool detected = false;
+        void host(bool) override { detected = true; }
+    } quiet;
     iec::Device device(port, dos, quiet, 12);
     std::atomic<bool> stop{false};
     std::thread drive([&] {
@@ -266,6 +277,7 @@ int main() {
               std::string(got.begin(), got.end()) == "73,C-HD DOS V0.1,00,00\r",
           "status after power-up", c64);
 
+    c64.probe_jiffy = true;
     check(c64.open(0, "$"), "OPEN \"$\"", c64);
     check(c64.talk(0, got) && got.size() > 40 && got[0] == 0x01 && got[1] == 0x04 &&
               got[got.size() - 1] == 0 && got[got.size() - 2] == 0,
@@ -304,6 +316,7 @@ int main() {
     stop = true;
     bus.atn = false;
     drive.join();
+    check(!quiet.detected, "standard mode bypasses JiffyDOS detection", c64);
     if (failures == 0) std::puts("iec device tests passed");
     return failures ? 1 : 0;
 }

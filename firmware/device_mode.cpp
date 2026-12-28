@@ -7,12 +7,15 @@ extern "C" {
 #include "ff.h"
 }
 #include "boards/pi1541io_rev5.h"
+#include "capture.h"
 #include "console.h"
+#include "hardware/exception.h"
 #include "hardware/irq.h"
 #include "dos/device.h"
 #include "dos/dos.h"
 #include "fs/image.h"
 #include "iec/device.h"
+#include "iec_drive.h"
 #include "pico/multicore.h"
 #include "pico/stdlib.h"
 #include "pico/util/queue.h"
@@ -33,6 +36,47 @@ queue_t events;
 std::atomic<std::uint32_t> events_lost{0};
 std::atomic<bool> next_image{false};
 std::atomic<unsigned> wanted_timing{chd::iec::default_timing};  // core 0 asks, core 1 applies
+std::atomic<bool> wanted_jiffy{chd::iec::default_jiffy};
+
+// Diagnostics for a stuck bus: core 1 counts its poll() calls, and a
+// HardFault records where it happened instead of freezing silently.
+std::atomic<std::uint32_t> core1_polls{0};
+const chd::iec::Device* core1_device = nullptr;
+
+const char* stage_name(unsigned s) {
+    static const char* const names[] = {
+        "start", "poll entered", "reset", "attention (ATN bytes)", "after attention",
+        "poll finished", "dropped out, waiting for ATN release", "listen: standard byte",
+        "listen: JiffyDOS byte", "listen: after JiffyDOS EOI, waiting for ATN",
+        "talk: turnaround, waiting for CLK release", "talk: CLK taken, reading DOS",
+        "talk: JiffyDOS LOAD", "talk: standard byte", "talk: JiffyDOS byte",
+        "talk: byte sent, reading next"};
+    return s < sizeof names / sizeof names[0] ? names[s] : "?";
+}
+volatile std::uint32_t fault_pc = 0, fault_lr = 0, fault_core = 0;
+volatile bool fault_seen = false;
+
+extern "C" void __not_in_flash_func(fault_record)(const std::uint32_t* frame) {
+    fault_lr = frame[5];
+    fault_pc = frame[6];
+    fault_core = get_core_num();
+    fault_seen = true;
+    for (;;) {}
+}
+
+// Picks the stack the fault was stacked on (EXC_RETURN bit 2), then records it.
+extern "C" __attribute__((naked)) void __not_in_flash_func(fault_entry)() {
+    asm volatile(
+        "movs r0, #4\n"
+        "mov r1, lr\n"
+        "tst r0, r1\n"
+        "beq 1f\n"
+        "mrs r0, psp\n"
+        "b 2f\n"
+        "1: mrs r0, msp\n"
+        "2: ldr r1, =fault_record\n"
+        "bx r1\n");
+}
 
 void post(Event::Kind kind, std::uint8_t byte = 0, bool eoi = false, const char* text = "") {
     Event e{kind, byte, eoi, time_us_32(), {}};
@@ -58,6 +102,9 @@ struct QueueEvents : chd::iec::Events {
     }
     void problem(const char* what) override { post(Event::problem, 0, false, what); }
     void reset() override { post(Event::reset); }
+    void host(bool jiffy) override {
+        post(Event::note, 0, false, jiffy ? "host: JiffyDOS" : "host: standard KERNAL");
+    }
 };
 
 // ---- Bus access ----
@@ -186,6 +233,7 @@ void core1_main() {
     static chd::dos::Dos dos;
     static QueueEvents reporter;
     static chd::iec::Device device(port, dos, reporter, chd::default_device);
+    core1_device = &device;
 
     gpio_set_irq_enabled(atn_in, GPIO_IRQ_EDGE_FALL, true);  // this core's interrupts
     irq_set_exclusive_handler(IO_IRQ_BANK0, atn_falling);
@@ -202,7 +250,13 @@ void core1_main() {
 
     announce_timing(device.timing());
     unsigned timing = chd::iec::default_timing;
+    bool jiffy = device.jiffy();
     for (;;) {
+        if (const bool j = wanted_jiffy.load(); j != jiffy && !port.atn()) {
+            jiffy = j;
+            device.set_jiffy(j);
+            post(Event::note, 0, false, j ? "JiffyDOS on" : "JiffyDOS off: standard IEC only");
+        }
         // Both only while the bus is idle: poll() has finished any transfer.
         if (const unsigned t = wanted_timing.load(); t != timing && !port.atn()) {
             timing = t;
@@ -214,13 +268,16 @@ void core1_main() {
             mount_image(current, dos);
         }
         device.poll();
+        core1_polls.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
 void help() {
-    std::printf("C-HD device mode | device %u | standard IEC, read-only\n",
-                static_cast<unsigned>(chd::default_device));
-    std::puts("keys: i next image | t talker timing | l line levels | m monitor mode | h help");
+    std::printf("C-HD device mode | device %u | %s, read-only\n",
+                static_cast<unsigned>(chd::default_device),
+                wanted_jiffy.load() ? "standard IEC + JiffyDOS" : "standard IEC only");
+    std::puts("keys: i next image | j experimental JiffyDOS on/off | t talker timing | l line levels");
+    std::puts("      x capture first edges | X capture last edges | m monitor mode | h help");
     const chd::iec::Timing& t = chd::iec::timings[wanted_timing.load()];
     std::printf("timing %s: bit %u+%u us, %u us between bytes\n", t.name, t.bit_setup,
                 t.bit_valid, t.between_bytes);
@@ -239,6 +296,7 @@ void run_device_mode() {
     queue_init(&events, sizeof(Event), 512);
     // The SDK's default core 1 stack is 2 KB: too small for FatFs, the DOS and
     // snprintf together (overflowed at the C128's power-on reset, 2026-12-15).
+    exception_set_exclusive_handler(HARDFAULT_EXCEPTION, fault_entry);  // both cores
     static std::uint32_t core1_stack[16 * 1024 / 4];
     multicore_launch_core1_with_stack(core1_main, core1_stack, sizeof core1_stack);
 
@@ -252,7 +310,12 @@ void run_device_mode() {
         if (now_connected && !connected) {
             help();
             std::puts(last_image);
-            console::print_lines("now ", lines_now());
+            const auto levels = lines_now();
+            const bool clk = iec_drive::asserted(iec_drive::Line::clk);
+            const bool data = iec_drive::asserted(iec_drive::Line::data);
+            console::print_lines("now ", levels);
+            std::printf("C-HD outputs: CLK %s, DATA %s\n",
+                        clk ? "pulling low" : "released", data ? "pulling low" : "released");
         }
         connected = now_connected;
 
@@ -287,10 +350,44 @@ void run_device_mode() {
                         static_cast<unsigned long>(lost - lost_reported));
             lost_reported = lost;
         }
-        switch (getchar_timeout_us(1000)) {
+        switch (const int c = getchar_timeout_us(1000)) {
         case 'i': next_image = true; break;
+        case 'x':
+        case 'X':
+            // Core 1 keeps serving the bus; this core records it, then prints.
+            received.summary();
+            sent.summary();
+            capture::shared.record(c == 'X', 60000000, 60000000);  // JiffyDOS pauses >10 s
+            capture::shared.dump();
+            break;
+        case 'j': wanted_jiffy = !wanted_jiffy.load(); break;
         case 't': wanted_timing = (wanted_timing.load() + 1) % chd::iec::timing_count; break;
-        case 'l': console::print_lines("now ", lines_now()); break;
+        case 'l': {
+            const auto levels = lines_now();
+            const bool clk = iec_drive::asserted(iec_drive::Line::clk);
+            const bool data = iec_drive::asserted(iec_drive::Line::data);
+            console::print_lines("now ", levels);
+            std::printf("C-HD outputs: CLK %s, DATA %s\n",
+                        clk ? "pulling low" : "released", data ? "pulling low" : "released");
+            const std::uint32_t a = core1_polls.load();
+            sleep_ms(20);
+            const std::uint32_t b = core1_polls.load();
+            std::printf("core 1: %s (%lu polls in 20 ms)\n",
+                        fault_seen ? "CRASHED" : b != a ? "polling" : "inside poll(), waiting",
+                        static_cast<unsigned long>(b - a));
+            if (core1_device) {
+                const unsigned w = core1_device->waiting();
+                std::printf("engine step %u: %s | last wait: %s %s%s\n", core1_device->stage(),
+                            stage_name(core1_device->stage()), w & 1 ? "DATA" : "CLK",
+                            w & 2 ? "asserted" : "released", w & 4 ? " (under ATN)" : "");
+            }
+            if (fault_seen)
+                std::printf("HardFault on core %lu at pc %08lx, lr %08lx\n",
+                            static_cast<unsigned long>(fault_core),
+                            static_cast<unsigned long>(fault_pc),
+                            static_cast<unsigned long>(fault_lr));
+            break;
+        }
         case 'h': help(); break;
         case 'm': console::switch_mode(true);
         default: break;

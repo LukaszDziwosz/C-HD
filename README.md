@@ -21,6 +21,59 @@ cmake -S . -B build/pico -G Ninja -DCHD_FIRMWARE=ON
 cmake --build build/pico
 ```
 
-The output is `build/pico/chd.uf2`. For standalone bring-up, disconnect the HAT and IEC cable, hold BOOT while connecting the board's native USB port, and copy the UF2 to the boot volume. Open the USB serial port. Press `l` for line levels, `r` to toggle raw edge timing, `s` to mount the microSD card and list `/` and `/images`, `v` to print a CRC-32 of each file in `/images`, and `h` for help. For the drive test, `c` and `d` pull CLK or DATA low for one second, and `p` times a short pulse through the HAT. ATN is never driven. Bytes decoded from the bus print as they occur. Card access is read-only.
+The output is `build/pico/chd.uf2`.
+
+## Flash and console
+
+The first flash needs the BOOT button: hold BOOT while connecting the board's native USB port, then copy the UF2 to the `RP2350` volume. Every later flash works over USB with the HAT fitted. Close tio, then run:
+
+```sh
+tools/flash.sh
+```
+
+The script opens the board's serial port at 1200 baud, which reboots it into the bootloader (a Pico SDK reset hook), waits for the `RP2350` volume and copies `build/pico/chd.uf2`. The board restarts by itself. This works as long as the firmware's USB console runs, even with the IEC side stuck. Only a board that's dead on USB needs the BOOT button again.
+
+Don't pull the HAT to reach BOOT: a 74LS06 put back one row off in its socket dies (2026-12-16).
+
+Open the console with logging:
+
+```sh
+tools/console.sh            # log: references/console.txt
+tools/console.sh jd_test    # log: references/jd_test.txt
+```
+
+Quit tio with ctrl-t q. `references/` is not in git, so logs stay local. The port number (`/dev/cu.usbmodem…`) changes with the USB socket; both scripts find it.
+
+### Device mode keys (default after power-up)
+
+C-HD answers as device 12.
+
+| Key | Action |
+| --- | --- |
+| `i` | next disk image from `/images` |
+| `j` | JiffyDOS on/off (off: standard IEC only) |
+| `t` | cycle talker timing presets |
+| `l` | line levels, and what core 1 is doing (polling, waiting in which engine step, or crashed) |
+| `x` / `X` | record the bus while C-HD runs: first edges / last edges. The console pauses and the trace prints after 60 s of quiet |
+| `m` | restart in monitor mode |
+| `h` | help |
+
+### Monitor mode keys
+
+Monitor mode is read-only: C-HD doesn't answer on the bus.
+
+| Key | Action |
+| --- | --- |
+| `l` | line levels |
+| `r` | raw edge timing on/off |
+| `x` / `X` | capture first edges / last edges. Dumps after 10 s of quiet or on the same key |
+| `s` | mount the microSD card and list `/` and `/images` |
+| `v` | CRC-32 of each file in `/images` |
+| `c` / `d` | pull CLK / DATA low for one second (press again to release) |
+| `p` | time a short pulse through the HAT on CLK and DATA: about 80 ns to assert and 93 ns to release when healthy; `no response` means a dead driver or GPIO |
+| `m` | restart in device mode |
+| `h` | help |
+
+ATN is never driven. Bytes decoded from the bus print as they occur. Card access is read-only.
 
 The first hardware milestone covers verified IEC release, microSD file readback, panel I/O and PIO loopback. Device 12 status and directory service follow in M1. The repository excludes local reference material and generated builds. [Header map and bring-up notes](docs/hardware.md)

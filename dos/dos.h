@@ -43,6 +43,8 @@ public:
     // Next byte to send on a channel. False if the channel has nothing (the
     // C64 then reports FILE NOT FOUND or a timeout). last marks EOI.
     bool read(unsigned channel, std::uint8_t& out, bool& last);
+    bool is_open(unsigned channel) const { return channel < 15 && channels_[channel].kind != Kind::closed; }
+    bool is_file(unsigned channel) const { return channel < 15 && channels_[channel].kind == Kind::file; }
 
     // Compatibility memory model for M-R. C-HD runs no 6502 code, so drive
     // memory is a documented fake. Every address reads $00 for now: probes

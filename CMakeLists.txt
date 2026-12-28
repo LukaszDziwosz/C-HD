@@ -25,10 +25,10 @@ if(CHD_FIRMWARE)
     endif()
     add_library(fatfs STATIC third_party/fatfs/ff.c third_party/fatfs/ffunicode.c)
     target_include_directories(fatfs PUBLIC third_party/fatfs)
-    add_executable(chd firmware/main.cpp firmware/console.cpp firmware/monitor_mode.cpp
+    add_executable(chd firmware/main.cpp firmware/capture.cpp firmware/console.cpp firmware/monitor_mode.cpp
                    firmware/device_mode.cpp firmware/sd_check.cpp firmware/iec_monitor.cpp
                    firmware/iec_drive.cpp storage/sd_spi.cpp storage/diskio.cpp)
-    target_link_libraries(chd PRIVATE chd_dos chd_iec fatfs pico_stdlib pico_multicore
+    target_link_libraries(chd PRIVATE chd_dos chd_iec fatfs pico_stdlib pico_multicore hardware_exception
                           hardware_sync hardware_spi hardware_watchdog)
     pico_enable_stdio_usb(chd 1)
     pico_enable_stdio_uart(chd 0)
